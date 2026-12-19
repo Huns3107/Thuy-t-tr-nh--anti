@@ -2380,8 +2380,20 @@ svg {
       }
     })();
 
-    // Initialize Slide 1
-    goToSlide(0, false);
+    // Support URL hash (#1..#13) for direct slide access
+    function goToHashSlide() {
+      const m = (window.location.hash || '').match(/(\d+)/);
+      if (m) {
+        const idx = Math.max(0, Math.min(slides.length - 1, parseInt(m[1], 10) - 1));
+        goToSlide(idx, true);
+        return true;
+      }
+      return false;
+    }
+    window.addEventListener('hashchange', goToHashSlide);
+
+    // Initialize Slide 1 (or URL hash)
+    if (!goToHashSlide()) goToSlide(0, false);
   })();
   </script>
 </body>
