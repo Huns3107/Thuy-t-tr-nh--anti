@@ -189,7 +189,7 @@ body {
     height: 1080px;
     overflow: hidden;
     transform-origin: 0 0;
-    background: var(--slide-bg, #fff);
+    background: var(--paper);
 }
 
 /* 4. Slides stack inside the fixed stage.
@@ -204,7 +204,7 @@ body {
     visibility: hidden;
     opacity: 0;
     pointer-events: none;
-    background: var(--slide-bg, #fff);
+    background: transparent;
 }
 
 .slide.active,
@@ -274,6 +274,10 @@ svg {
         page-break-after: auto;
     }
 
+    .drafting-compass-bg {
+        display: none;
+    }
+
     .deck-controls {
         display: none !important;
     }
@@ -294,13 +298,11 @@ svg {
 
     :root {
       --stage-bg: #161822;
-      --slide-bg: #F0EBDE;
       --paper: #F0EBDE;
       --paper-2: #E6E0CE;
       --ink: #1F2BE0;
       --ink-soft: #5560E5;
       --accent: #1F2BE0;
-      --grid: rgba(31, 43, 224, 0.10);
       --ink-faint: rgba(31, 43, 224, 0.20);
       --on-accent: #F0EBDE;
       --font-display: 'Newsreader', Georgia, serif;
@@ -330,7 +332,11 @@ svg {
       --ov-card-active: #E6E0CE;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    .slide { font-family: var(--font-body); color: var(--ink); background: var(--paper); }
+    .slide { font-family: var(--font-body); color: var(--ink); }
+    @media print {
+      .deck-stage { background: #fff; }
+      .slide { background: #fff; }
+    }
     
     /* === SHARED MOTION & INTERACTIVE PRIMITIVES === */
     [data-step] {
@@ -347,6 +353,7 @@ svg {
     .slide {
       transition: opacity 0.36s var(--ease-out-expo);
     }
+    .slide:not(.active):not(.visible) { transition: none; }
     @keyframes dashFlow { to { stroke-dashoffset: -56; } }
     @keyframes floatSlow { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
     @keyframes pulseSoft { 0%, 100% { opacity: 0.7; } 50% { opacity: 0.25; } }
@@ -520,14 +527,9 @@ svg {
     }
   
 
-    /* Permanent 10%-opacity graph-paper grid behind EVERY slide */
-    .slide::before {
-      content: "";
+    .drafting-compass-bg {
       position: absolute; inset: 0;
-      background-image:
-        linear-gradient(var(--grid) 1px, transparent 1px),
-        linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-      background-size: 44px 44px;
+      width: 100%; height: 100%;
       pointer-events: none; z-index: 0;
     }
 
@@ -685,16 +687,16 @@ svg {
 
     /* Composer Mockup (Slide 7) */
     .composer-box {
-      background: var(--ink); color: var(--paper);
+      background: var(--paper); color: var(--ink);
       padding: 26px 28px; border: 1.5px solid var(--ink);
       display: flex; flex-direction: column; gap: 18px;
     }
-    .composer-bar { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 15px; opacity: 0.82; border-bottom: 1px solid rgba(240,235,222,0.3); padding-bottom: 12px; }
+    .composer-bar { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 15px; opacity: 0.82; border-bottom: 1px solid var(--ink-faint); padding-bottom: 12px; }
     .composer-prompt { font-family: var(--font-display); font-size: 29px; font-weight: 400; line-height: 1.4; }
-    .tok-slash { font-family: var(--font-mono); font-size: 20px; padding: 3px 10px; background: var(--paper); color: var(--ink); }
-    .tok-at { font-family: var(--font-mono); font-size: 20px; padding: 3px 10px; border: 1px solid var(--paper); color: var(--paper); }
-    .composer-foot { display: flex; justify-content: space-between; align-items: center; padding-top: 12px; border-top: 1px solid rgba(240,235,222,0.3); font-family: var(--font-mono); font-size: 15px; }
-    .composer-send { background: var(--paper); color: var(--ink); padding: 6px 16px; font-weight: 700; }
+    .tok-slash { font-family: var(--font-mono); font-size: 20px; padding: 3px 10px; background: var(--ink); color: var(--paper); }
+    .tok-at { font-family: var(--font-mono); font-size: 20px; padding: 3px 10px; border: 1px solid var(--ink); color: var(--ink); }
+    .composer-foot { display: flex; justify-content: space-between; align-items: center; padding-top: 12px; border-top: 1px solid var(--ink-faint); font-family: var(--font-mono); font-size: 15px; }
+    .composer-send { background: var(--ink); color: var(--paper); padding: 6px 16px; font-weight: 700; }
 
     .kbd-row {
       display: flex; justify-content: space-between; align-items: center;
@@ -1029,6 +1031,7 @@ svg {
 
   <div class="deck-viewport">
     <main class="deck-stage" id="deckStage">
+      <canvas id="draftingCompassBg" class="drafting-compass-bg" width="1920" height="1080" aria-hidden="true"></canvas>
 
       <section class="slide slide-cover active visible" data-index="0" aria-label="Slide 1: Tổng quan về Google Antigravity">
         <div class="cg-shell">
@@ -1907,6 +1910,201 @@ svg {
     let currentStep = 0;
     let lastFocusedBeforeModal = null;
 
+    function createDraftingCompass(canvas) {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return () => {};
+
+      const motion = matchMedia('(prefers-reduced-motion: reduce)');
+      const ink = '#1F2BE0';
+      const softInk = '#5560E5';
+      const radians = Math.PI / 180;
+      const turn = Math.PI * 2;
+      const angles = [0, 12, -8, 21, 5, -16, 10, -11, 17, -5, 24, 8, -19];
+      const corners = [
+        { x: 1844, y: 54, direction: 1, bearing: -135, scale: 1, mark: [24, 23] },
+        { x: 76, y: 1026, direction: -1, bearing: 45, scale: 1, mark: [-26, -20] },
+        { x: 64, y: 42, direction: -1, bearing: -45, scale: 0.51, mark: [-23, 6] },
+        { x: 1856, y: 1038, direction: 1, bearing: 135, scale: 0.51, mark: [23, 8] },
+      ];
+      const plotters = [
+        { x: 0, y: -5, rx: 166, ry: 32, start: -2.98, end: -1.22, phase: 0.07 },
+        { x: -16, y: 78, rx: 68, ry: 112, start: -0.64, end: 1.15, phase: 0.23 },
+        { x: 0, y: 16, rx: 175, ry: 29, start: 0.16, end: 1.94, phase: 0.14 },
+      ];
+      function marginPath(bottom) {
+        const path = new Path2D();
+        path.rect(0, 0, 1920, 37);
+        path.rect(0, 37, 76, bottom - 37);
+        path.rect(1844, 37, 76, bottom - 37);
+        path.rect(0, bottom, 1920, 1080 - bottom);
+        return path;
+      }
+      const margins = marginPath(997);
+      const coverMargins = marginPath(1040);
+
+      let angle = 0;
+      let offset = 0;
+      let targetAngle = 0;
+      let targetOffset = 0;
+      let elapsed = 0;
+      let previousTime = null;
+      let frame = null;
+      let initialized = false;
+      let onCover = true;
+      let fontReady = false;
+
+      function stroke(color, opacity, width) {
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = opacity;
+        ctx.lineWidth = width;
+        ctx.stroke();
+      }
+
+      function arc(radius, start, end, color, opacity, width, dash = []) {
+        ctx.beginPath();
+        ctx.arc(0, 0, radius, start, end);
+        ctx.setLineDash(dash);
+        stroke(color, opacity, width);
+        ctx.setLineDash([]);
+      }
+
+      function drawCompass(corner, index, time) {
+        const { x, y, direction, bearing, scale, mark } = corner;
+        const drift = Math.sin(time * 0.28) * 0.11;
+        const rotation = direction * (angle + drift);
+        const start = bearing * radians + rotation - 1.05;
+        const end = start + 2.45;
+        const main = scale === 1;
+
+        ctx.save();
+        ctx.translate(x + offset * direction, y + offset * direction * 0.45);
+        arc(60 * scale, start - 0.42, end + 0.36, ink, main ? 0.36 : 0.26, 1.5);
+        arc(109 * scale, start, end, ink, main ? 0.42 : 0.28, 1.8);
+        arc(153 * scale, start - 0.48, end + 0.42, softInk, 0.38, 1.4, [8, 6]);
+        if (main) arc(240, start + 0.12, end, ink, 0.26, 1.2);
+
+        ctx.beginPath();
+        for (let tick = 0; tick <= 24; tick++) {
+          const theta = start + (end - start) * tick / 24;
+          const outer = 109 * scale;
+          const inner = outer - (tick % 4 === 0 ? 13 : 6) * scale;
+          ctx.moveTo(Math.cos(theta) * inner, Math.sin(theta) * inner);
+          ctx.lineTo(Math.cos(theta) * outer, Math.sin(theta) * outer);
+        }
+        stroke(ink, main ? 0.40 : 0.27, 1.3);
+
+        ctx.save();
+        ctx.translate(...mark);
+        ctx.rotate(rotation + time * direction * 0.08);
+        ctx.beginPath();
+        ctx.arc(0, 0, main ? 10 : 7, 0, turn);
+        ctx.moveTo(-13, 0);
+        ctx.lineTo(13, 0);
+        ctx.moveTo(0, -13);
+        ctx.lineTo(0, 13);
+        stroke(ink, (main ? 0.38 : 0.27) + 0.05 * Math.sin(time * 1.5 + index), 1.5);
+        ctx.restore();
+
+        if (main) {
+          ctx.fillStyle = ink;
+          ctx.globalAlpha = 0.31;
+          // Anchor annotations in the paper margins so they stay legible as the dial rotates.
+          if (index === 0) {
+            ctx.fillText('0°', -92, -25);
+            ctx.fillText('45°', 32, 112);
+          } else {
+            ctx.fillText('90°', -44, -64);
+            ctx.fillText('R.240', 141, 32);
+          }
+        }
+        ctx.restore();
+      }
+
+      function drawPlotter(plotter, index, time) {
+        const { x, y, rx, ry, start, end, phase } = plotter;
+        const cycle = (time / (5.2 + index * 0.4) + phase) % 1;
+        const progress = Math.min(cycle / 0.45, 1);
+        const tip = start + (end - start) * Math.sin(progress * Math.PI / 2);
+        const opacity = 0.43 * (1 - Math.max(0, (cycle - 0.62) / 0.38));
+        const corner = corners[index === 2 ? 1 : 0];
+        const cx = corner.x + x + offset * corner.direction;
+        const cy = corner.y + y + offset * corner.direction * 0.45;
+
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, start, tip);
+        stroke(ink, opacity, 2.2);
+        if (cycle < 0.62) {
+          ctx.beginPath();
+          ctx.arc(cx + rx * Math.cos(tip), cy + ry * Math.sin(tip), 3.2, 0, turn);
+          ctx.fillStyle = ink;
+          ctx.globalAlpha = 0.44;
+          ctx.fill();
+        }
+      }
+
+      function paint(time) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.save();
+        ctx.clip(onCover ? coverMargins : margins);
+        ctx.lineCap = 'round';
+        ctx.font = '400 14px "JetBrains Mono", monospace';
+        corners.forEach((corner, index) => drawCompass(corner, index, time));
+        plotters.forEach((plotter, index) => drawPlotter(plotter, index, time));
+        ctx.restore();
+      }
+
+      function tick(now) {
+        frame = null;
+        if (document.hidden || motion.matches) return;
+
+        const dt = previousTime === null ? 0 : Math.min((now - previousTime) / 1000, 0.05);
+        previousTime = now;
+        elapsed += dt;
+        const blend = 1 - Math.exp(-dt * 5);
+        angle += (targetAngle - angle) * blend;
+        offset += (targetOffset - offset) * blend;
+        paint(elapsed);
+        frame = requestAnimationFrame(tick);
+      }
+
+      function syncAnimation() {
+        if (document.hidden || motion.matches) {
+          if (frame !== null) cancelAnimationFrame(frame);
+          frame = null;
+          previousTime = null;
+        }
+        if (document.hidden) return;
+        if (motion.matches) {
+          angle = targetAngle;
+          offset = targetOffset;
+          if (fontReady) paint(1.65);
+        } else if (frame === null) {
+          frame = requestAnimationFrame(tick);
+        }
+      }
+
+      motion.addEventListener('change', syncAnimation);
+      document.addEventListener('visibilitychange', syncAnimation);
+      document.fonts.load('400 14px "JetBrains Mono"', '0° 45° 90° R.240').finally(() => {
+        fontReady = true;
+        if (motion.matches) syncAnimation();
+      });
+
+      return (slideIndex) => {
+        onCover = slideIndex === 0;
+        targetAngle = angles[slideIndex] * radians;
+        targetOffset = ((slideIndex * 5) % angles.length - 6) * 1.7;
+        if (!initialized) {
+          angle = targetAngle;
+          offset = targetOffset;
+          initialized = true;
+        }
+        syncAnimation();
+      };
+    }
+
+    const calibrateDraftingCompass = createDraftingCompass(document.getElementById('draftingCompassBg'));
+
     // 1. Uniform 1920x1080 Fixed Stage Scaling
     function scaleStage() {
       const vw = window.innerWidth;
@@ -1948,6 +2146,7 @@ svg {
 
     function goToSlide(index, revealAll) {
       currentSlide = Math.max(0, Math.min(index, slides.length - 1));
+      calibrateDraftingCompass(currentSlide);
       slides.forEach((s, i) => {
         const active = i === currentSlide;
         s.classList.toggle('active', active);
